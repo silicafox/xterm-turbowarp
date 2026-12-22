@@ -163,7 +163,10 @@ test("read key records the not-initialized error instead of hanging", async (t) 
   t.after(() => harness.close());
 
   assert.equal(await harness.extension.readKey(), "");
-  assert.equal(harness.extension.lastTerminalError(), "Terminal is not initialized.");
+  assert.equal(
+    harness.extension.lastTerminalError(),
+    "Terminal is not initialized.",
+  );
 });
 
 test("STOP_FOR_TARGET cancels that target's key read only", async (t) => {

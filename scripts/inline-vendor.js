@@ -35,7 +35,9 @@ function readVendorFile(name) {
   if (!existsSync(path)) {
     throw new Error(`Missing ${path}. Run \`npm run sync-vendor\` first.`);
   }
-  return readFileSync(path, "utf8").replace(/\n?\/\/[#@] sourceMappingURL=.*$/gm, "").trim();
+  return readFileSync(path, "utf8")
+    .replace(/\n?\/\/[#@] sourceMappingURL=.*$/gm, "")
+    .trim();
 }
 
 const versions = JSON.parse(readVendorFile("versions.json"));
@@ -121,6 +123,3 @@ for (const forbidden of ["cdn.jsdelivr", "unpkg.com", "cdnjs.cloudflare.com"]) {
 }
 
 writeFileSync(DIST_FILE, output, "utf8");
-console.log(
-  `Inlined @xterm/xterm ${xtermVersion} and @xterm/addon-fit ${fitVersion} (${output.length} bytes).`,
-);

@@ -43,6 +43,9 @@ test("the bundled libraries keep their licence banner", () => {
 
 test("all pre-existing opcodes are still declared", () => {
   for (const opcode of ORIGINAL_OPCODES) {
-    assert.ok(bundle.includes(`opcode: "${opcode}"`), `missing opcode ${opcode}`);
+    assert.ok(
+      bundle.includes(`opcode: "${opcode}"`),
+      `missing opcode ${opcode}`,
+    );
   }
 });

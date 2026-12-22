@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 
-const BUNDLE_PATH = fileURLToPath(new URL("../dist/extension.js", import.meta.url));
+const BUNDLE_PATH = fileURLToPath(
+  new URL("../dist/extension.js", import.meta.url),
+);
 
 export class FakeTerminal {
   constructor(options = {}) {

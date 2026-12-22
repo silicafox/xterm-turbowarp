@@ -1,6 +1,6 @@
 {
   "name": "xterm-turbowarp",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Xterm, for TurboWarp.",
   "license": "Apache-2.0",
   "author": "Kamix",
@@ -12,7 +12,7 @@
     "test": "npm run build && node --test \"tests/*.test.js\""
   },
   "devDependencies": {
-    "@triflarejs/extend": "1.0.0",
+    "@triflarejs/extend": "^1.0.1",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
     "jsdom": "^31.3.0"

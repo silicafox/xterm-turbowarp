@@ -25,7 +25,9 @@ const FILES = [
 ];
 
 function readPackageVersion(name) {
-  return JSON.parse(readFileSync(require.resolve(`${name}/package.json`), "utf8")).version;
+  return JSON.parse(
+    readFileSync(require.resolve(`${name}/package.json`), "utf8"),
+  ).version;
 }
 
 const xtermVersion = readPackageVersion(XTERM);
@@ -40,5 +42,3 @@ writeFileSync(
   JSON.stringify({ [XTERM]: xtermVersion, [FIT]: fitVersion }, null, 2) + "\n",
   "utf8",
 );
-
-console.log(`Copied ${XTERM} ${xtermVersion} and ${FIT} ${fitVersion} into vendor/.`);

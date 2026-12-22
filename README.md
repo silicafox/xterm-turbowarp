@@ -1,6 +1,6 @@
 # 📦 Xterm for TurboWarp
 
-![version](https://twexts.sdisk.us/api/v2/badge/@kamix/xterm/version) ![downloads](https://twexts.sdisk.us/api/v2/badge/@kamix/xterm/downloads) ![license](https://twexts.sdisk.us/api/v2/badge/@kamix/xterm/license)
+[![Triflare Marketplace Version, downloads and license](https://marketplace.sdisk.us/api/v1/badge/@kmboswell/xterm)](https://marketplace.sdisk.us/@kmboswell/xterm)
 
 > Xterm, for TurboWarp.
 

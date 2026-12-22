@@ -1,11 +1,16 @@
 name: "Xterm"
-version: "1.1.0"
+version: "1.1.1"
 description: "Xterm, for TurboWarp."
-author: "Kamix Fox"
+author: "Silica Fox"
 license: "Apache-2.0"
 
 entryPoint: "src/index.js"
 outputPath: "dist/extension.js"
+
+targets:
+  - turbowarp
+  - penguinmod
+  - mistwarp
 
 extension:
   id: "xterm"
