@@ -186,7 +186,9 @@ export function setup() {
   // strings: the build re-indents setup code but never string contents.
   const XTERM_CSS_OVERRIDES = [
     ".xterm-viewport::-webkit-scrollbar { display: none !important; }",
-    ".xterm-viewport { -ms-overflow-style: none !important; scrollbar-width: none !important; }",
+    // xterm.css paints the viewport black. Leave it transparent so the themed
+    // container shows through the padding and any unused rows.
+    ".xterm-viewport { background-color: transparent !important; -ms-overflow-style: none !important; scrollbar-width: none !important; }",
     ".xterm { width: 100% !important; height: 100% !important; padding: 4px; box-sizing: border-box; }",
     ".xterm .xterm-screen { width: 100% !important; }",
   ].join("\n");
@@ -408,8 +410,44 @@ export function setup() {
     return active.baseY + active.cursorY;
   }
 
+  // xterm processes writes asynchronously. Reading the cursor or buffer right
+  // after a write can see the state before that write ran, so wait for a
+  // zero-length write to finish first. Test doubles have no buffer and write
+  // synchronously.
+  function afterPendingWrites(callback) {
+    if (!terminal) return;
+    if (!terminal.buffer) {
+      callback();
+      return;
+    }
+    terminal.write("", callback);
+  }
+
   function promptValue(prompt) {
     return prompt.buffer.join("");
+  }
+
+  // The marker follows the prompt origin when xterm reflows on resize. Fall
+  // back to the recorded row for test doubles, which have no markers.
+  function promptOriginRow(prompt) {
+    if (
+      prompt.originMarker &&
+      !prompt.originMarker.isDisposed &&
+      prompt.originMarker.line >= 0
+    ) {
+      return prompt.originMarker.line;
+    }
+    return prompt.originRow;
+  }
+
+  function clearPromptMarker(prompt) {
+    if (!prompt.originMarker) return;
+    try {
+      prompt.originMarker.dispose();
+    } catch (err) {
+      // Ignore a marker that was already disposed with the terminal.
+    }
+    prompt.originMarker = null;
   }
 
   function rememberHistory(value) {
@@ -423,6 +461,12 @@ export function setup() {
 
   function redrawPrompt(prompt) {
     if (!terminal) return;
+    // A chunk of input is redrawn once after all its characters are added, so
+    // keystrokes in one event cannot read a stale cursor between writes.
+    if (prompt.batching) {
+      prompt.redrawPending = true;
+      return;
+    }
     const before = prompt.buffer.slice(0, prompt.cursor).join("");
     const after = prompt.buffer.slice(prompt.cursor).join("");
     // Repaint from the prompt's first row, not just the caret's row, so a line
@@ -432,8 +476,9 @@ export function setup() {
     const row = promptRow();
     let rowsUp = 0;
     if (row !== null) {
-      if (prompt.originRow !== null && prompt.originRow !== undefined) {
-        rowsUp = Math.max(0, row - prompt.originRow);
+      const originRow = promptOriginRow(prompt);
+      if (originRow !== null && originRow !== undefined) {
+        rowsUp = Math.max(0, row - originRow);
       }
     } else {
       // No buffer (test doubles): a submitted line always ends with a newline,
@@ -441,14 +486,16 @@ export function setup() {
       const width = Math.max(1, terminal.cols || 80);
       rowsUp = Math.floor((prompt.text.length + before.length) / width);
     }
-    terminal.write("\r");
-    if (rowsUp > 0) terminal.write("\x1b[" + rowsUp + "A");
+    // One write keeps the escape sequence in order and, when xterm has no
+    // other queued work, lets it process the redraw before the next key event.
+    const parts = ["\r"];
+    if (rowsUp > 0) parts.push("\x1b[" + rowsUp + "A");
     // Erase the whole prompt (all its wrapped rows), then draw it again from the
     // origin, saving/restoring the cursor instead of measuring cell widths.
-    terminal.write("\x1b[0J" + prompt.text + before);
-    terminal.write("\x1b7");
-    if (after) terminal.write(after);
-    terminal.write("\x1b[0K\x1b8");
+    parts.push("\x1b[0J", prompt.text, before, "\x1b7");
+    if (after) parts.push(after);
+    parts.push("\x1b[0K\x1b8");
+    terminal.write(parts.join(""));
   }
 
   function setPromptText(prompt, text) {
@@ -514,6 +561,7 @@ export function setup() {
     terminal.write("\r\n");
     rememberHistory(value);
     promptQueue.shift();
+    clearPromptMarker(prompt);
     prompt.resolve(value);
     startNextPrompt();
   }
@@ -523,6 +571,7 @@ export function setup() {
     if (!prompt) return;
     terminal.write("^C\r\n");
     promptQueue.shift();
+    clearPromptMarker(prompt);
     prompt.resolve("");
     startNextPrompt();
   }
@@ -571,6 +620,7 @@ export function setup() {
 
   function parseInputChunk(text, prompt) {
     let index = 0;
+    prompt.batching = true;
     while (index < text.length) {
       if (text[index] === "\x1b") {
         const escape = readEscape(text, index);
@@ -592,7 +642,12 @@ export function setup() {
         handlePromptCharacter(prompt, character);
       }
       // Submitting or cancelling replaces the active prompt; stop feeding it.
-      if (promptQueue[0] !== prompt) return;
+      if (promptQueue[0] !== prompt) break;
+    }
+    prompt.batching = false;
+    if (promptQueue[0] === prompt && prompt.redrawPending) {
+      prompt.redrawPending = false;
+      redrawPrompt(prompt);
     }
   }
 
@@ -833,14 +888,34 @@ export function setup() {
         terminal.write(prompt.text + line + "\r\n");
         rememberHistory(line);
         promptQueue.shift();
+        clearPromptMarker(prompt);
         prompt.resolve(line);
         continue;
       }
-      prompt.originRow = promptRow();
-      if (prompt.text) {
-        terminal.write(prompt.text);
-      }
-      setInputEnabled(true);
+      // Wait for earlier output to reach the buffer before recording where this
+      // prompt starts. Otherwise the first keypress measures against a row from
+      // before those lines were drawn and moves the prompt to the wrong row.
+      prompt.originRow = null;
+      setInputEnabled(false);
+      afterPendingWrites(() => {
+        if (!terminal || promptQueue[0] !== prompt) return;
+        prompt.originRow = promptRow();
+        if (terminal.buffer && typeof terminal.registerMarker === "function") {
+          try {
+            prompt.originMarker = terminal.registerMarker(0);
+          } catch (err) {
+            // Older xterm builds have no markers; the numeric row still works.
+          }
+        }
+        if (prompt.text) {
+          terminal.write(prompt.text, () => {
+            if (!terminal || promptQueue[0] !== prompt) return;
+            setInputEnabled(true);
+          });
+        } else {
+          setInputEnabled(true);
+        }
+      });
       return;
     }
     setInputEnabled(false);
@@ -866,6 +941,9 @@ export function setup() {
         cursor: 0,
         // Row the prompt text starts on, used to repaint a wrapped line.
         originRow: null,
+        originMarker: null,
+        batching: false,
+        redrawPending: false,
         historyIndex: null,
         draft: null,
         resolve,
@@ -886,6 +964,7 @@ export function setup() {
       if (match(prompt)) {
         // Resolve rather than drop so a script waiting on this prompt always
         // continues, even if its thread outlives the cancellation.
+        clearPromptMarker(prompt);
         prompt.resolve("");
       } else {
         kept.push(prompt);

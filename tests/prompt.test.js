@@ -251,3 +251,103 @@ test("a wrapped prompt is repainted from its first row", async (t) => {
   assert.ok(harness.output().includes("\x1b[0J"));
   assert.ok(harness.output().includes("> abcd"));
 });
+
+function attachMarkerBuffer(terminal) {
+  const active = { baseY: 0, cursorY: 0 };
+  const markers = [];
+  terminal.buffer = { active };
+  terminal.registerMarker = (offset) => {
+    const marker = {
+      line: active.baseY + active.cursorY + offset,
+      isDisposed: false,
+      dispose() {
+        this.isDisposed = true;
+        this.line = -1;
+      },
+    };
+    markers.push(marker);
+    return marker;
+  };
+  return { active, markers };
+}
+
+test("a multi-character input chunk repaints the prompt once", async (t) => {
+  const harness = await createReadyHarness(t);
+  const terminal = harness.lastTerminal();
+  const answer = harness.extension.promptUser({ TEXT: "> " });
+
+  terminal.output.length = 0;
+  terminal.emitData("abcdef");
+  assert.equal(terminal.output.length, 1);
+  assert.equal(terminal.output[0], "\r\x1b[0J> abcdef\x1b7\x1b[0K\x1b8");
+
+  terminal.emitData(LEFT);
+  terminal.emitData(BACKSPACE);
+  assert.equal(terminal.output.length, 3);
+  assert.ok(terminal.output[2].includes("> abcd"));
+
+  terminal.emitData(ENTER);
+  assert.equal(await answer, "abcdf");
+});
+
+test("the prompt waits for queued writes before recording its origin", async (t) => {
+  const harness = await createReadyHarness(t);
+  const terminal = harness.lastTerminal();
+  const { active, markers } = attachMarkerBuffer(terminal);
+  const pendingCallbacks = [];
+  terminal.write = function (text, callback) {
+    this.output.push(String(text));
+    if (callback) pendingCallbacks.push(callback);
+  };
+
+  const answer = harness.extension.promptUser({ TEXT: "> " });
+  assert.equal(terminal.options.disableStdin, true);
+  assert.equal(markers.length, 0);
+  assert.deepEqual(terminal.output, [""]);
+
+  // Earlier output reaches the buffer, then the zero-length barrier runs.
+  active.cursorY = 2;
+  pendingCallbacks.shift()();
+  assert.equal(markers.length, 1);
+  assert.equal(markers[0].line, 2);
+  assert.equal(terminal.output[terminal.output.length - 1], "> ");
+  assert.equal(terminal.options.disableStdin, true);
+  pendingCallbacks.shift()();
+  assert.equal(terminal.options.disableStdin, false);
+
+  terminal.output.length = 0;
+  terminal.emitData("a");
+  assert.equal(terminal.output.length, 1);
+  assert.ok(terminal.output[0].includes("> a"));
+  assert.ok(!terminal.output[0].includes("A"));
+
+  terminal.emitData(ENTER);
+  assert.equal(await answer, "a");
+  assert.equal(markers[0].isDisposed, true);
+});
+
+test("a prompt repaint follows the origin marker after a reflow", async (t) => {
+  const harness = await createReadyHarness(t);
+  const terminal = harness.lastTerminal();
+  const { active, markers } = attachMarkerBuffer(terminal);
+  const answer = harness.extension.promptUser({ TEXT: "> " });
+
+  // A reflow moves the prompt's origin and the cursor together.
+  markers[0].line = 3;
+  active.cursorY = 3;
+  terminal.output.length = 0;
+  terminal.emitData("x");
+  assert.equal(terminal.output.length, 1);
+  assert.ok(!terminal.output[0].includes("A"));
+  assert.ok(terminal.output[0].includes("> x"));
+
+  // When the prompt wrapped one row, the marker still gives the row to move up.
+  active.cursorY = 4;
+  terminal.output.length = 0;
+  terminal.emitData("y");
+  assert.ok(terminal.output[0].startsWith("\r\x1b[1A"));
+
+  terminal.emitData(ENTER);
+  assert.equal(await answer, "xy");
+  assert.equal(markers[0].isDisposed, true);
+});

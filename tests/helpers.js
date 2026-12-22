@@ -31,8 +31,9 @@ export class FakeTerminal {
     return { dispose() {} };
   }
 
-  write(text) {
+  write(text, callback) {
     this.output.push(String(text));
+    if (callback) callback();
   }
 
   writeln(text) {
